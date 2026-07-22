@@ -1,0 +1,111 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: #14161f;
+  color: #eef0f5;
+  overscroll-behavior-y: none;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background-color: #ff3b30;
+  color: white;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(255, 59, 48, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0);
+  }
+}
+
+.recording-pulse {
+  animation: pulse-ring 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Capture screen: ambient focus effect (see docs/superpowers/specs/2026-07-22-capture-focus-glow-design.md) */
+
+.chrome-blur {
+  /* Deliberately no pointer-events:none here — this class is also applied
+     to the tab bar on the Capture screen, which must stay tappable. */
+  filter: blur(3px) brightness(0.8);
+  transition: filter 0.4s ease;
+}
+
+.capture-glow-idle {
+  box-shadow:
+    0 0 0 1px rgba(255, 59, 48, 0.12),
+    0 0 10px 1px rgba(255, 59, 48, 0.06);
+  transition: box-shadow 0.4s ease;
+}
+
+@keyframes glow-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(255, 59, 48, 0.12),
+      0 0 10px 1px rgba(255, 59, 48, 0.06);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(255, 59, 48, 0.45),
+      0 0 26px 5px rgba(255, 59, 48, 0.3);
+  }
+}
+
+.capture-glow-loading {
+  animation: glow-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes glow-flash {
+  0% {
+    box-shadow:
+      0 0 0 1px rgba(255, 59, 48, 0.12),
+      0 0 10px 1px rgba(255, 59, 48, 0.06);
+  }
+  35% {
+    box-shadow:
+      0 0 0 2px rgba(255, 59, 48, 0.75),
+      0 0 40px 9px rgba(255, 59, 48, 0.5);
+  }
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(255, 59, 48, 0.12),
+      0 0 10px 1px rgba(255, 59, 48, 0.06);
+  }
+}
+
+.capture-glow-resolved {
+  animation: glow-flash 0.9s ease-out;
+}
+
+.capture-glint {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 59, 48, 0.35), transparent 70%);
+  filter: blur(35px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s ease, top 1.2s ease, left 1.2s ease, right 1.2s ease, bottom 1.2s ease;
+}
+
+.capture-glint-visible {
+  opacity: 1;
+}
