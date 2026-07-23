@@ -1,7 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ParsedTaskInput } from "../lib/types";
+import { useEffect, useRef, useState } from "react";
+import { ClarifyingQuestion, ParsedTaskInput } from "../lib/types";
+import { PolLogo } from "./PolLogo";
+import { SwipeYesNoCard } from "./SwipeYesNoCard";
+import { Lang, localeFor, useLang } from "../lib/i18n";
+
+const DATE_PRESETS: { uk: string; en: string; days: number }[] = [
+  { uk: "Сьогодні", en: "Today", days: 0 },
+  { uk: "Завтра", en: "Tomorrow", days: 1 },
+  { uk: "Через 3 дні", en: "In 3 days", days: 3 },
+  { uk: "Наступного тижня", en: "Next week", days: 7 },
+];
+
+function presetDateAnswer(label: string, days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${label} (${d.toISOString().slice(0, 10)})`;
+}
+
+const SKIP_ANSWER: Record<Lang, string> = {
+  uk: "Пропущено — я спішу, уточнимо це потім на ходу. Зроби найкраще припущення.",
+  en: "Skipped — I'm in a hurry, we'll sort it out later. Make your best guess.",
+};
 
 type SpeechRecognitionLike = {
   continuous: boolean;
@@ -19,6 +40,7 @@ export function CaptureView({
 }: {
   onParsed: (tasks: ParsedTaskInput[]) => void;
 }) {
+  const { lang } = useLang();
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,10 +48,9 @@ export function CaptureView({
   const [recording, setRecording] = useState(false);
   const [micSupported, setMicSupported] = useState(false);
   const [justResolved, setJustResolved] = useState(false);
-  const [questions, setQuestions] = useState<string[]>([]);
+  const [questions, setQuestions] = useState<ClarifyingQuestion[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
-  const [glintVisible, setGlintVisible] = useState(false);
-  const [glintStyle, setGlintStyle] = useState<CSSProperties>({ top: "-60px", left: "-60px" });
+  const [qIndex, setQIndex] = useState(0);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => {
@@ -40,43 +61,7 @@ export function CaptureView({
     const recognition: SpeechRecognitionLike = new SpeechRecognitionCtor();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = "uk-UA";
     recognitionRef.current = recognition;
-  }, []);
-
-  // Ambient "glint" — a soft blob that fades in at a random screen corner
-  // every ~10-20s, purely decorative (see capture-focus-glow-design spec).
-  useEffect(() => {
-    const corners: CSSProperties[] = [
-      { top: "-60px", left: "-60px" },
-      { top: "-60px", right: "-60px" },
-      { bottom: "-60px", left: "-60px" },
-      { bottom: "-60px", right: "-60px" },
-    ];
-    let hideTimer: ReturnType<typeof setTimeout>;
-    let showTimer: ReturnType<typeof setTimeout>;
-    let cancelled = false;
-
-    function scheduleNext() {
-      const delay = 10000 + Math.random() * 10000;
-      showTimer = setTimeout(() => {
-        if (cancelled) return;
-        setGlintStyle(corners[Math.floor(Math.random() * corners.length)]);
-        setGlintVisible(true);
-        hideTimer = setTimeout(() => {
-          if (cancelled) return;
-          setGlintVisible(false);
-          scheduleNext();
-        }, 2500);
-      }, delay);
-    }
-    scheduleNext();
-
-    return () => {
-      cancelled = true;
-      clearTimeout(showTimer);
-      clearTimeout(hideTimer);
-    };
   }, []);
 
   function toggleRecording() {
@@ -89,6 +74,11 @@ export function CaptureView({
       return;
     }
 
+    // Recognizer language follows the current UI language — set right
+    // before start() rather than only once, since `lang` can change while
+    // the recognizer instance (held in a ref) persists across renders.
+    recognition.lang = localeFor(lang);
+
     // Snapshot whatever was already typed BEFORE this recording session —
     // we rebuild the transcript from scratch on every event (see below),
     // so we must not fold it into React state and re-read it back via
@@ -96,12 +86,6 @@ export function CaptureView({
     const baseText = text.trim();
 
     recognition.onresult = (event: any) => {
-      // event.results is cumulative for the whole session: on every event
-      // it contains ALL results recognized so far (finalized ones keep
-      // isFinal = true). Rebuilding from index 0 each time — instead of
-      // only from event.resultIndex — avoids double-appending finalized
-      // chunks into state, which was causing the duplicated/stuttering
-      // text.
       let finalText = "";
       let interim = "";
       for (let i = 0; i < event.results.length; i++) {
@@ -127,9 +111,25 @@ export function CaptureView({
     setText("");
     setQuestions([]);
     setAnswers([]);
+    setQIndex(0);
     setJustResolved(true);
     setTimeout(() => setJustResolved(false), 1000);
     setTimeout(() => setLastAdded(null), 3500);
+  }
+
+  function setAnswerAt(index: number, value: string) {
+    setAnswers((prev) => prev.map((a, i) => (i === index ? value : a)));
+  }
+
+  function answerAndAdvance(value: string) {
+    setAnswerAt(qIndex, value);
+    if (qIndex < questions.length - 1) {
+      setQIndex((i) => i + 1);
+    }
+  }
+
+  function skipQuestion() {
+    answerAndAdvance(SKIP_ANSWER[lang]);
   }
 
   async function handleSubmit() {
@@ -141,17 +141,16 @@ export function CaptureView({
       const res = await fetch("/api/parse", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({ text: trimmed, lang }),
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Не вдалося розібрати текст");
+        throw new Error(data.error || (lang === "en" ? "Couldn't parse the text" : "Не вдалося розібрати текст"));
       }
-      // AI decided it needs more context before it can responsibly turn
-      // this into tasks — show its questions instead of finishing.
       if (Array.isArray(data.questions) && data.questions.length > 0) {
         setQuestions(data.questions);
         setAnswers(new Array(data.questions.length).fill(""));
+        setQIndex(0);
         return;
       }
       finishWithTasks(data.tasks || []);
@@ -168,21 +167,19 @@ export function CaptureView({
     setLoading(true);
     setError(null);
     try {
-      const clarifications = questions.map((question, i) => ({
-        question,
+      const clarifications = questions.map((q, i) => ({
+        question: q.question,
         answer: (answers[i] || "").trim(),
       }));
       const res = await fetch("/api/parse", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: trimmed, clarifications }),
+        body: JSON.stringify({ text: trimmed, clarifications, lang }),
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Не вдалося розібрати текст");
+        throw new Error(data.error || (lang === "en" ? "Couldn't parse the text" : "Не вдалося розібрати текст"));
       }
-      // The follow-up call is instructed to always finalize into tasks —
-      // but fall back gracefully instead of getting stuck if it doesn't.
       finishWithTasks(data.tasks || []);
     } catch (err) {
       setError((err as Error).message);
@@ -191,67 +188,179 @@ export function CaptureView({
     }
   }
 
-  const glowClass = loading
-    ? "capture-glow-loading"
-    : justResolved
-    ? "capture-glow-resolved"
-    : "capture-glow-idle";
+  const orbClass = recording ? "recording-pulse" : justResolved ? "orb-resolved" : "orb-idle";
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden px-4 pt-6">
-      <div className={`capture-glint ${glintVisible ? "capture-glint-visible" : ""}`} style={glintStyle} />
+    <div className="mx-auto flex h-full w-full max-w-xl flex-col overflow-y-auto bg-bg px-5 pb-4 pt-8 text-white md:px-10 md:pt-16">
+      <div className="flex items-center gap-2.5">
+        <PolLogo size={36} />
+        <div>
+          <span className="text-lg font-black tracking-tight">
+            POLE<span className="text-accent">.</span>
+          </span>
+          <span className="ml-2 text-xs font-medium uppercase tracking-widest text-white/40">
+            {lang === "en" ? "Plan Out Loud Efficiently" : "Плануй уголос ефективно"}
+          </span>
+        </div>
+      </div>
 
-      <div className="chrome-blur overflow-hidden py-1">
-        <h1 className="text-2xl font-bold text-white">Що в голові?</h1>
-        <p className="mt-1 text-sm text-white/50">
-          Диктуй або пиши все підряд — AI розкладе це на задачі з пріоритетом, часом і дедлайном.
+      <h1 className="mt-8 text-3xl font-bold leading-tight">
+        {lang === "en" ? "What's on your mind?" : "Що в голові?"}
+      </h1>
+      <p className="mt-2 text-sm text-white/50">
+        {lang === "en"
+          ? "Talk or type everything at once — POLE will find the tasks, estimate the time, and build a realistic day."
+          : "Говори або пиши все підряд — POLE знайде задачі, оцінить час і складе реальний день."}
+      </p>
+
+      <div className="mt-8 flex flex-col items-center">
+        <button
+          onClick={micSupported ? toggleRecording : undefined}
+          disabled={!micSupported}
+          aria-label={
+            recording
+              ? lang === "en"
+                ? "Stop dictating"
+                : "Зупинити диктування"
+              : lang === "en"
+                ? "Dictate by voice"
+                : "Диктувати голосом"
+          }
+          className={`flex h-32 w-32 items-center justify-center rounded-full transition disabled:bg-card disabled:opacity-40 ${
+            recording ? "bg-accent" : "bg-[#e3ff00]"
+          } ${orbClass}`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className={`h-10 w-10 ${recording ? "text-white" : "text-bg"}`}
+            fill="none"
+          >
+            <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+            <path
+              d="M5 11a7 7 0 0014 0M12 18v3m-3 0h6"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        <p className="mt-3 text-xs text-white/40">
+          {!micSupported
+            ? lang === "en"
+              ? "Voice isn't available in this browser — type below instead"
+              : "Голос недоступний у цьому браузері — пиши текстом нижче"
+            : recording
+              ? lang === "en"
+                ? "Listening… tap to stop"
+                : "Слухаю… натисни, щоб зупинити"
+              : lang === "en"
+                ? "Tap and say what's on your mind"
+                : "Натисни і скажи все, що в голові"}
         </p>
       </div>
 
-      <div className={`relative z-10 mt-5 min-h-56 flex-1 rounded-2xl ${glowClass}`}>
+      <div className="mt-6 flex-1">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           disabled={questions.length > 0}
-          placeholder="Наприклад: до пʼятниці треба здати звіт клієнту, а ще подзвонити в банк завтра, і не забути купити подарунок на день народження..."
-          className="h-full min-h-56 w-full resize-none rounded-2xl border border-white/5 bg-card p-4 text-[15px] leading-relaxed text-white placeholder-white/30 outline-none ring-accent/40 focus:ring-2 disabled:opacity-60"
+          placeholder={
+            lang === "en"
+              ? "Or type here: need to send the client report by Friday, also call the bank tomorrow, and don't forget the birthday gift..."
+              : "Або пиши тут: до пʼятниці треба здати звіт клієнту, а ще подзвонити в банк завтра, і не забути купити подарунок на день народження..."
+          }
+          className="h-40 w-full resize-none rounded-2xl border border-white/10 bg-card p-4 text-[15px] leading-relaxed text-white placeholder-white/30 outline-none ring-accent/40 focus:ring-2 disabled:opacity-60"
         />
-        {micSupported && questions.length === 0 && (
-          <button
-            onClick={toggleRecording}
-            aria-label={recording ? "Зупинити диктування" : "Диктувати голосом"}
-            className={`absolute bottom-4 right-4 flex h-11 w-11 items-center justify-center rounded-full transition ${
-              recording ? "recording-pulse bg-accent" : "bg-white/10 hover:bg-white/20"
-            }`}
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none">
-              <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-              <path
-                d="M5 11a7 7 0 0014 0M12 18v3m-3 0h6"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        )}
       </div>
 
       {questions.length > 0 && (
-        <div className="mt-3 space-y-3">
-          <p className="text-sm text-white/60">AI хоче уточнити перед тим, як планувати:</p>
-          {questions.map((q, i) => (
-            <div key={i}>
-              <label className="mb-1 block text-xs text-white/50">{q}</label>
+        <div className="mt-4 rounded-2xl border border-white/10 bg-card p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-xs text-white/40">
+              {lang === "en" ? `Question ${qIndex + 1} of ${questions.length}` : `Питання ${qIndex + 1} з ${questions.length}`}
+            </span>
+            <div className="flex gap-1">
+              {questions.map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 w-5 rounded-full ${i <= qIndex ? "bg-accent" : "bg-white/10"}`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {questions[qIndex].type !== "yesno" && (
+            <p className="mb-4 text-[15px] font-medium leading-snug text-white">
+              {questions[qIndex].question}
+            </p>
+          )}
+
+          {questions[qIndex].type === "yesno" && (
+            <SwipeYesNoCard
+              key={qIndex}
+              question={questions[qIndex].question}
+              onAnswer={(value) => answerAndAdvance(value)}
+            />
+          )}
+
+          {questions[qIndex].type === "date" && (
+            <div>
+              <div className="mb-2 flex flex-wrap gap-2">
+                {DATE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.uk}
+                    onClick={() => answerAndAdvance(presetDateAnswer(lang === "en" ? preset.en : preset.uk, preset.days))}
+                    className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-white transition hover:bg-white/15"
+                  >
+                    {lang === "en" ? preset.en : preset.uk}
+                  </button>
+                ))}
+              </div>
               <input
-                value={answers[i] || ""}
-                onChange={(e) =>
-                  setAnswers((prev) => prev.map((a, idx) => (idx === i ? e.target.value : a)))
-                }
-                className="w-full rounded-xl border border-white/5 bg-card px-3 py-2 text-sm text-white outline-none ring-accent/40 focus:ring-2"
+                type="date"
+                onChange={(e) => e.target.value && answerAndAdvance(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-card2 px-3 py-2 text-sm text-white outline-none ring-accent/40 focus:ring-2"
               />
             </div>
-          ))}
+          )}
+
+          {questions[qIndex].type === "text" && (
+            <div>
+              <input
+                autoFocus
+                value={answers[qIndex] || ""}
+                onChange={(e) => setAnswerAt(qIndex, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && answers[qIndex]?.trim() && qIndex < questions.length - 1) {
+                    setQIndex((i) => i + 1);
+                  }
+                }}
+                className="w-full rounded-xl border border-white/10 bg-card2 px-3 py-2 text-sm text-white outline-none ring-accent/40 focus:ring-2"
+              />
+              {qIndex < questions.length - 1 && (
+                <button
+                  onClick={() => answers[qIndex]?.trim() && setQIndex((i) => i + 1)}
+                  disabled={!answers[qIndex]?.trim()}
+                  className="mt-2 w-full rounded-xl bg-white/10 py-2.5 text-sm font-semibold text-white transition disabled:opacity-30"
+                >
+                  {lang === "en" ? "Next" : "Далі"}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center justify-between">
+            {qIndex > 0 ? (
+              <button onClick={() => setQIndex((i) => i - 1)} className="text-xs text-white/40 underline">
+                {lang === "en" ? "Back" : "Назад"}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button onClick={skipQuestion} className="text-xs text-white/40 underline">
+              {lang === "en" ? "Skip — we'll sort it out later" : "Пропустити — уточнимо потім на ходу"}
+            </button>
+          </div>
         </div>
       )}
 
@@ -263,16 +372,30 @@ export function CaptureView({
 
       {lastAdded !== null && (
         <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-400">
-          Додано задач: {lastAdded}. Перевір їх у вкладці Inbox.
+          {lang === "en"
+            ? `Added ${lastAdded} task${lastAdded === 1 ? "" : "s"}. Checking if they fit into the day…`
+            : `Додано задач: ${lastAdded}. Перевіряю, чи вони вміщаються у день…`}
         </div>
       )}
 
       <button
         onClick={questions.length > 0 ? handleAnswersSubmit : handleSubmit}
-        disabled={!text.trim() || loading}
-        className="my-5 rounded-2xl bg-accent py-3.5 text-center text-sm font-semibold text-white transition disabled:opacity-30"
+        disabled={
+          loading || (questions.length > 0 ? answers.some((a) => !a.trim()) : !text.trim())
+        }
+        className="my-5 rounded-2xl bg-[#e3ff00] py-3.5 text-center text-sm font-semibold text-bg shadow-[0_0_28px_rgba(227,255,0,0.5)] transition hover:bg-[#eeff4d] disabled:bg-white/10 disabled:text-white/30 disabled:shadow-none"
       >
-        {loading ? "Розбираю…" : questions.length > 0 ? "Продовжити" : "Розібрати на задачі"}
+        {loading
+          ? lang === "en"
+            ? "Parsing…"
+            : "Розбираю…"
+          : questions.length > 0
+            ? lang === "en"
+              ? "Continue"
+              : "Продовжити"
+            : lang === "en"
+              ? "Plan my day"
+              : "Спланувати день"}
       </button>
     </div>
   );

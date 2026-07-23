@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { LangProvider } from "../lib/i18n";
+import { LanguageToggle } from "../components/LanguageToggle";
 
 export const metadata: Metadata = {
-  title: "AI Day Planner",
-  description: "Вивали все, що в голові — AI перетворить хаос на план на сьогодні.",
+  title: "POLE — Plan Out Loud Efficiently",
+  description: "Скажи, що в голові — POLE перевірить, чи це реально вміщається у твій день.",
 };
 
 export const viewport: Viewport = {
@@ -20,7 +22,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="uk">
-      <body>{children}</body>
+      <body>
+        <LangProvider>
+          <LanguageToggle />
+          {children}
+        </LangProvider>
+      </body>
     </html>
   );
 }

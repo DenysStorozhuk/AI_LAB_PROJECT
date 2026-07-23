@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -8,6 +10,9 @@ body {
 }
 
 body {
+  /* Default is the dark "Voice Pulse" theme (Capture is the landing tab).
+     Light-theme screens (Inbox/Today/Reality Check) set bg-paper text-ink
+     on their own root wrapper, overriding this locally. */
   background-color: #14161f;
   color: #eef0f5;
   overscroll-behavior-y: none;
@@ -22,15 +27,17 @@ body {
   color: white;
 }
 
+/* ---------- Voice Pulse orb (Capture screen) ---------- */
+
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.5);
+    box-shadow: 0 0 0 0 rgba(255, 106, 92, 0.5);
   }
   70% {
-    box-shadow: 0 0 0 12px rgba(255, 59, 48, 0);
+    box-shadow: 0 0 0 16px rgba(255, 106, 92, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0);
+    box-shadow: 0 0 0 0 rgba(255, 106, 92, 0);
   }
 }
 
@@ -38,74 +45,80 @@ body {
   animation: pulse-ring 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-/* Capture screen: ambient focus effect (see docs/superpowers/specs/2026-07-22-capture-focus-glow-design.md) */
-
-.chrome-blur {
-  /* Deliberately no pointer-events:none here — this class is also applied
-     to the tab bar on the Capture screen, which must stay tappable. */
-  filter: blur(3px) brightness(0.8);
-  transition: filter 0.4s ease;
-}
-
-.capture-glow-idle {
-  box-shadow:
-    0 0 0 1px rgba(255, 59, 48, 0.12),
-    0 0 10px 1px rgba(255, 59, 48, 0.06);
-  transition: box-shadow 0.4s ease;
-}
-
-@keyframes glow-pulse {
+/* Idle breathing animation for the orb when not recording. */
+@keyframes orb-breathe {
   0%,
   100% {
-    box-shadow:
-      0 0 0 1px rgba(255, 59, 48, 0.12),
-      0 0 10px 1px rgba(255, 59, 48, 0.06);
+    box-shadow: 0 0 0 1px rgba(255, 59, 48, 0.25), 0 0 20px 2px rgba(255, 59, 48, 0.12);
+    transform: scale(1);
   }
   50% {
-    box-shadow:
-      0 0 0 1px rgba(255, 59, 48, 0.45),
-      0 0 26px 5px rgba(255, 59, 48, 0.3);
+    box-shadow: 0 0 0 1px rgba(255, 59, 48, 0.4), 0 0 32px 6px rgba(255, 59, 48, 0.22);
+    transform: scale(1.02);
   }
 }
 
-.capture-glow-loading {
-  animation: glow-pulse 1.6s ease-in-out infinite;
+.orb-idle {
+  animation: orb-breathe 3.2s ease-in-out infinite;
 }
 
-@keyframes glow-flash {
+@keyframes orb-flash {
   0% {
-    box-shadow:
-      0 0 0 1px rgba(255, 59, 48, 0.12),
-      0 0 10px 1px rgba(255, 59, 48, 0.06);
+    box-shadow: 0 0 0 1px rgba(255, 59, 48, 0.25), 0 0 20px 2px rgba(255, 59, 48, 0.12);
   }
   35% {
-    box-shadow:
-      0 0 0 2px rgba(255, 59, 48, 0.75),
-      0 0 40px 9px rgba(255, 59, 48, 0.5);
+    box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.8), 0 0 48px 10px rgba(255, 59, 48, 0.5);
   }
   100% {
-    box-shadow:
-      0 0 0 1px rgba(255, 59, 48, 0.12),
-      0 0 10px 1px rgba(255, 59, 48, 0.06);
+    box-shadow: 0 0 0 1px rgba(255, 59, 48, 0.25), 0 0 20px 2px rgba(255, 59, 48, 0.12);
   }
 }
 
-.capture-glow-resolved {
-  animation: glow-flash 0.9s ease-out;
+.orb-resolved {
+  animation: orb-flash 0.9s ease-out;
 }
 
-.capture-glint {
-  position: absolute;
-  width: 240px;
-  height: 240px;
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 59, 48, 0.35), transparent 70%);
-  filter: blur(35px);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 1.4s ease, top 1.2s ease, left 1.2s ease, right 1.2s ease, bottom 1.2s ease;
+/* ---------- Capacity bar (Reality Check) ---------- */
+
+.capacity-fill {
+  transition: width 0.6s ease, background-color 0.4s ease;
 }
 
-.capture-glint-visible {
-  opacity: 1;
+/* ---------- Swipe yes/no card: idle hint ---------- */
+
+@keyframes card-wobble {
+  0%,
+  100% {
+    transform: rotate(0deg) translateX(0);
+  }
+  20% {
+    transform: rotate(-2.5deg) translateX(-4px);
+  }
+  50% {
+    transform: rotate(0deg) translateX(0);
+  }
+  70% {
+    transform: rotate(2.5deg) translateX(4px);
+  }
+}
+
+.card-wobble {
+  animation: card-wobble 3.2s ease-in-out infinite;
+}
+
+/* ---------- Replan bottom sheet ---------- */
+
+.sheet-enter {
+  animation: sheet-in 0.25s ease-out;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
